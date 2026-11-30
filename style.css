@@ -84,10 +84,13 @@ input:focus-visible {
    ========================================= */
 #posCategories {
     width: 27.5%;
+    height: 100%;
+    min-height: 0;
     background: var(--bg-sidebar);
     padding: 10px;
     color: #ffffff;
     overflow-y: auto;
+    -webkit-overflow-scrolling: touch;
     border-radius: 0 16px 16px 0;
     box-shadow: 4px 0 18px rgba(27, 16, 53, 0.25);
     z-index: 2;
@@ -287,34 +290,40 @@ input:focus-visible {
 }
 
 /* =========================================
-   2. 中間欄：商品展示區 (36%) - 縮小 10% 正方形超大字卡片
+   2. 中間欄：商品展示區 (36%) - 防重疊高對比大字卡片
    ========================================= */
 #posProducts {
     width: 36%;
+    height: 100%;
+    min-height: 0;
     flex: none;
-    padding: 14px 12px;
+    padding: 16px;
     display: grid;
     grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 12px;
+    grid-auto-rows: max-content;
+    gap: 14px;
     align-content: start;
+    align-items: stretch;
     overflow-y: auto;
+    -webkit-overflow-scrolling: touch;
 }
 
 .product-card {
-    width: 90%;
-    justify-self: center;
-    aspect-ratio: 1 / 1;
+    width: 100%;
+    min-height: clamp(128px, 14vw, 172px);
+    height: auto;
     background: var(--bg-card);
     border: 1.5px solid var(--border-soft);
     border-top: 5px solid #7c3aed;
     border-radius: 16px;
-    padding: 8px 4px 6px 4px;
+    padding: 10px 6px 8px 6px;
     box-shadow: var(--shadow-sm);
     display: flex;
     flex-direction: column;
     justify-content: space-between;
     align-items: center;
     text-align: center;
+    gap: 6px;
     cursor: pointer;
     transition: all 0.14s ease;
     user-select: none;
@@ -334,17 +343,18 @@ input:focus-visible {
 }
 
 .product-card h4 {
-    flex: 1;
+    flex: 1 1 auto;
+    min-height: 0;
     display: flex;
     align-items: center;
     justify-content: center;
     width: 100%;
     margin: 0;
-    padding: 2px;
-    font-size: clamp(26px, 2.5vw, 34px);
+    padding: 2px 4px;
+    font-size: clamp(22px, 2.2vw, 32px);
     font-weight: 900;
     color: var(--text-main);
-    line-height: 1.14;
+    line-height: 1.15;
     white-space: normal;
     word-break: keep-all;
     overflow-wrap: break-word;
@@ -372,11 +382,11 @@ input:focus-visible {
 .product-card p {
     width: 92%;
     margin: 0;
-    padding: 3px 6px;
+    padding: 4px 6px;
     border-radius: 10px;
     background: linear-gradient(135deg, #fdf2f8 0%, #fce7f3 100%);
     border: 1.5px solid #fbcfe8;
-    font-size: clamp(16px, 1.25vw, 20px);
+    font-size: clamp(15px, 1.25vw, 19px);
     font-weight: 900;
     color: #9d174d;
     font-variant-numeric: tabular-nums;
@@ -391,11 +401,13 @@ input:focus-visible {
     width: 36.5%;
     height: 100vh;
     height: 100dvh;
+    min-height: 0;
     background: #faf9fc;
     padding: 10px 14px;
     display: flex;
     flex-direction: column;
     overflow-y: auto;
+    -webkit-overflow-scrolling: touch;
     border-left: 1px solid #ddd6fe;
     box-shadow: -4px 0 18px rgba(27, 16, 53, 0.08);
 }
@@ -1157,23 +1169,24 @@ input:focus-visible {
 /* =========================================
    跨裝置響應式微調（大螢幕 / 直式平板 / 手機線上點餐模式）
    ========================================= */
-/* 大螢幕電腦 (1280px 以上)：3 欄正方形卡片，保有舒適間距與超大字體 */
+/* 大螢幕電腦 (1280px 以上)：3 欄卡片，保有舒適間距與大字體 */
 @media (min-width: 1280px) {
     #posProducts {
         grid-template-columns: repeat(3, minmax(0, 1fr));
         gap: 14px;
-        padding: 16px 14px;
+        padding: 16px;
     }
     .product-card {
-        width: 90%;
-        padding: 7px 4px 6px 4px;
+        width: 100%;
+        min-height: clamp(124px, 10.5vw, 165px);
+        padding: 8px 6px 7px 6px;
     }
     .product-card h4 {
-        font-size: clamp(25px, 2.15vw, 34px);
+        font-size: clamp(22px, 1.9vw, 30px);
         line-height: 1.14;
     }
     .product-card p {
-        font-size: clamp(16px, 1.15vw, 19px);
+        font-size: clamp(15px, 1.1vw, 18px);
         padding: 3px 5px;
     }
 }
@@ -1200,16 +1213,18 @@ input:focus-visible {
     #posProducts {
         width: 32%;
         grid-template-columns: 1fr;
-        padding: 10px 8px;
+        padding: 12px 10px;
         gap: 12px;
+        justify-items: center;
     }
     .product-card {
-        width: 88%;
-        max-width: 190px;
-        aspect-ratio: 1 / 1;
+        width: 100%;
+        max-width: 210px;
+        min-height: 132px;
+        height: auto;
     }
     .product-card h4 {
-        font-size: clamp(22px, 2.8vw, 28px);
+        font-size: clamp(21px, 2.7vw, 28px);
     }
 
     #posCartContainer {
@@ -1267,6 +1282,7 @@ input:focus-visible {
     /* 1. 頂部精簡分類與功能區 */
     #posCategories {
         width: 100%;
+        height: auto;
         overflow-y: visible;
         border-radius: 0 0 18px 18px;
         padding: 10px 10px 12px 10px;
@@ -1300,25 +1316,28 @@ input:focus-visible {
         line-height: 1.15;
     }
 
-    /* 2. 中間商品區：2 欄縮小 10% 正方形卡片 + 預留底部浮動購物車空間 */
+    /* 2. 中間商品區：2 欄卡片 + 預留底部浮動購物車空間 */
     #posProducts {
         width: 100%;
+        height: auto;
         overflow-y: visible;
         grid-template-columns: repeat(2, minmax(0, 1fr));
         gap: 12px;
         padding: 14px 12px 104px 12px;
     }
     .product-card {
-        width: 90%;
-        aspect-ratio: 1 / 1;
-        padding: 8px 4px 6px 4px;
+        width: 100%;
+        max-width: none;
+        min-height: clamp(132px, 36vw, 172px);
+        height: auto;
+        padding: 10px 6px 8px 6px;
     }
     .product-card h4 {
-        font-size: clamp(24px, 5.6vw, 30px);
+        font-size: clamp(22px, 5.2vw, 28px);
         line-height: 1.16;
     }
     .product-card p {
-        font-size: 1.08em;
+        font-size: 1.05em;
         padding: 4px 8px;
     }
 
