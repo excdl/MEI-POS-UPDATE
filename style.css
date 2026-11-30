@@ -106,12 +106,13 @@ input:focus-visible {
     display: flex;
     align-items: center;
     justify-content: space-between;
-    gap: 8px;
+    flex-wrap: wrap;
+    gap: 6px;
     padding-bottom: 2px;
 }
 
 .store-meta {
-    flex: 1;
+    flex: 1 1 85px;
     min-width: 0;
 }
 
@@ -132,20 +133,56 @@ input:focus-visible {
     text-overflow: ellipsis;
 }
 
+.sidebar-top-actions {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    flex-shrink: 0;
+}
+
+#posCategories .sidebar-top-bar #refreshDataBtn {
+    aspect-ratio: auto;
+    width: auto;
+    flex-shrink: 0;
+    min-height: 44px;
+    padding: 6px 12px;
+    margin: 0;
+    font-size: 0.96em;
+    font-weight: 800;
+    color: #ffffff;
+    background: linear-gradient(135deg, #0284c7 0%, #0369a1 100%);
+    border: 1.5px solid rgba(255, 255, 255, 0.35);
+    border-top: 1.5px solid rgba(255, 255, 255, 0.35);
+    border-radius: 10px;
+    box-shadow: 0 2px 6px rgba(3, 105, 161, 0.35);
+    white-space: nowrap;
+}
+
+#posCategories .sidebar-top-bar #refreshDataBtn:hover {
+    background: linear-gradient(135deg, #0ea5e9 0%, #0284c7 100%);
+}
+
+#posCategories .sidebar-top-bar #refreshDataBtn:disabled {
+    opacity: 0.65;
+    cursor: wait;
+}
+
 #posCategories .sidebar-top-bar #logoutBtn {
     aspect-ratio: auto;
     width: auto;
     flex-shrink: 0;
     min-height: 44px;
-    padding: 6px 16px;
+    padding: 6px 14px;
     margin: 0;
-    font-size: 1.02em;
+    font-size: 1em;
     font-weight: 800;
     color: #ffffff;
     background: linear-gradient(135deg, #e11d48 0%, #9f1239 100%);
     border: 1.5px solid rgba(255, 255, 255, 0.35);
+    border-top: 1.5px solid rgba(255, 255, 255, 0.35);
     border-radius: 10px;
     box-shadow: 0 2px 6px rgba(159, 18, 57, 0.35);
+    white-space: nowrap;
 }
 
 #logoutBtn.active {
@@ -1199,6 +1236,12 @@ input:focus-visible {
         width: 28%;
         padding: 8px 6px;
         grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+    #posCategories .sidebar-top-bar #refreshDataBtn,
+    #posCategories .sidebar-top-bar #logoutBtn {
+        min-height: 38px;
+        padding: 4px 10px;
+        font-size: 0.88em;
     }
     #posCategories .search-container button {
         min-height: 58px;
