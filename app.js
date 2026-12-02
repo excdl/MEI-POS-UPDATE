@@ -1,4 +1,4 @@
-const API_URL = "https://script.google.com/macros/s/AKfycbxXQdYFRemc-LZVNzLvHIBip9R2fj-_p0mTWKaSusly1jOJojh3Uz4wfcZFLMny0UyZeQ/exec";
+const API_URL = "https://script.google.com/macros/s/AKfycbzlmMxIOPLZto4WJY9lUsoBRPNUUmGdUjDf1RlBnU4wuHEg69vRb2lXBUyCNd92qQJLRQ/exec";
 
 function formatNumber(num) {
     if (num === null || num === undefined || num === "") return "0";
