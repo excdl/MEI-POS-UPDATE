@@ -1,4 +1,4 @@
-const API_URL = "https://script.google.com/macros/s/AKfycbzlmMxIOPLZto4WJY9lUsoBRPNUUmGdUjDf1RlBnU4wuHEg69vRb2lXBUyCNd92qQJLRQ/exec";
+const API_URL = "https://script.google.com/macros/s/AKfycbw_jvdBoYldOupiJyi9AgCBEfM5ASTEFp-Kehmkq1tAZtn9fn-OJdcJhtRTWGPB6z51sw/exec";
 
 function formatNumber(num) {
     if (num === null || num === undefined || num === "") return "0";
@@ -1146,10 +1146,16 @@ async function submitExpense() {
     const category = document.getElementById("expenseCategory")?.value || "進貨成本";
     const amount = document.getElementById("expenseAmount")?.value.trim() || "";
     const note = document.getElementById("expenseNote")?.value.trim() || "";
+    const submitBtn = document.querySelector("#expenseModal button[onclick*='submitExpense']");
 
     if (!amount || Number(amount) <= 0) {
         alert("⚠️ 請輸入有效的支出金額！");
         return;
+    }
+
+    if (submitBtn) {
+        if (submitBtn.disabled) return;
+        submitBtn.disabled = true;
     }
 
     try {
@@ -1171,7 +1177,7 @@ async function submitExpense() {
         const result = await res.json();
 
         if (result && result.status === "success") {
-            alert("✅ 支出記帳成功！");
+            alert(`✅ 支出記帳成功！${result.expenseId ? "\n單號：" + result.expenseId : ""}`);
             document.getElementById("expenseAmount").value = "";
             updateExpenseNoteOptions();
             loadExpenses();
@@ -1182,8 +1188,11 @@ async function submitExpense() {
     } catch (e) {
         console.error("送出支出失敗：", e);
         alert("⚠️ 網路異常，記帳失敗");
+    } finally {
+        if (submitBtn) submitBtn.disabled = false;
     }
 }
+
 
 async function loadExpenses() {
     const list = document.getElementById("expenseList");
