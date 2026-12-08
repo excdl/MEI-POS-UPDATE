@@ -35,14 +35,25 @@ body {
 button {
     cursor: pointer;
     outline: none;
-    transition: all 0.14s ease;
+    transition: transform 0.12s ease, background 0.14s ease, border-color 0.14s ease, box-shadow 0.14s ease;
     touch-action: manipulation;
     user-select: none;
+    -webkit-user-select: none;
+    -webkit-touch-callout: none;
     font-family: inherit;
 }
 
 button:active {
     transform: scale(0.96);
+}
+
+button:disabled,
+button.is-submitting {
+    opacity: 0.55 !important;
+    cursor: not-allowed !important;
+    pointer-events: none !important;
+    transform: none !important;
+    filter: grayscale(35%);
 }
 
 button:focus-visible,
@@ -362,8 +373,10 @@ input:focus-visible {
     text-align: center;
     gap: 6px;
     cursor: pointer;
-    transition: all 0.14s ease;
+    transition: transform 0.12s ease, background 0.14s ease, border-color 0.14s ease, box-shadow 0.14s ease;
     user-select: none;
+    -webkit-user-select: none;
+    -webkit-touch-callout: none;
     touch-action: manipulation;
     overflow: hidden;
 }
@@ -377,6 +390,15 @@ input:focus-visible {
 .product-card:active {
     transform: scale(0.95);
     background: #f3e8ff;
+}
+
+/* 商品卡片點擊後冷卻鎖定（300ms 內防手抖連點 + 清楚的「已選中」金框回饋） */
+.product-card.is-cooldown {
+    pointer-events: none !important;
+    border: 3px solid #f59e0b !important;
+    background: #fef3c7 !important;
+    box-shadow: 0 0 0 4px rgba(245, 158, 11, 0.35) !important;
+    transform: scale(0.96);
 }
 
 .product-card h4 {
@@ -899,6 +921,13 @@ input:focus-visible {
     flex-shrink: 0;
 }
 
+#posCheckout:disabled,
+#posCheckout.is-submitting {
+    background: #64748b !important;
+    box-shadow: none !important;
+    letter-spacing: 1px;
+}
+
 #posCheckout.minAlert {
     background: linear-gradient(135deg, #ea580c 0%, #c2410c 100%) !important;
 }
@@ -1206,7 +1235,6 @@ input:focus-visible {
 /* =========================================
    跨裝置響應式微調（大螢幕 / 直式平板 / 手機線上點餐模式）
    ========================================= */
-/* 大螢幕電腦 (1280px 以上)：3 欄卡片，保有舒適間距與大字體 */
 @media (min-width: 1280px) {
     #posProducts {
         grid-template-columns: repeat(3, minmax(0, 1fr));
@@ -1228,7 +1256,6 @@ input:focus-visible {
     }
 }
 
-/* 直式平板／小平板 (768px ~ 900px) */
 @media (max-width: 900px) {
     body { font-size: 16px; }
 
@@ -1307,7 +1334,6 @@ input:focus-visible {
     }
 }
 
-/* 手機版 (<= 767px)：線上點餐雙分頁模式（點餐瀏覽頁 + 底部浮動購物車 + 結帳頁） */
 @media (max-width: 767px) {
     body {
         font-size: 16px;
@@ -1322,7 +1348,6 @@ input:focus-visible {
         overflow: visible;
     }
 
-    /* 1. 頂部精簡分類與功能區 */
     #posCategories {
         width: 100%;
         height: auto;
@@ -1359,7 +1384,6 @@ input:focus-visible {
         line-height: 1.15;
     }
 
-    /* 2. 中間商品區：2 欄卡片 + 預留底部浮動購物車空間 */
     #posProducts {
         width: 100%;
         height: auto;
@@ -1384,7 +1408,6 @@ input:focus-visible {
         padding: 4px 8px;
     }
 
-    /* 3. 結帳區：預設隱藏（由底部購物車按鈕切換進入） */
     #posCartContainer {
         display: none;
         width: 100%;
