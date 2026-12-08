@@ -360,7 +360,6 @@ justify-content:center;align-items:center;">
     '薯條', '雞塊', '毛豆', '水餃', '炒飯', '炒麵', '牛肉麵', '鹽酥雞', '甜不辣', '冰塊'
   ];
 
-  // 視覺寬度：中文全形=1，英數字=0.58，點號/空白=0.35
   function getVisualLen(str) {
     var total = 0;
     for (var i = 0; i < str.length; i++) {
@@ -381,36 +380,30 @@ justify-content:center;align-items:center;">
     var trimmed = txt.trim();
     if (!trimmed) return null;
 
-    // A. 括號規格永遠換行置中：如 蘋果西打(小)
     var parenMatch = txt.match(/^(.+?)(\s*[\(（][^\)）]+[\)）].*)$/);
     if (parenMatch && parenMatch[1].trim() && parenMatch[2].trim()) {
       return { line1: parenMatch[1], line2: parenMatch[2], isSub: true };
     }
 
-    // B. 斜線分隔
     var slashIdx = txt.indexOf('/');
     if (slashIdx > 0 && slashIdx < txt.length - 1) {
       return { line1: txt.slice(0, slashIdx + 1), line2: txt.slice(slashIdx + 1), isSub: true };
     }
 
-    // 視覺寬度 <= 4.5（如 J.W. 金、J.W.金、J.W. 金牌、蘋果西打）：單行顯示絕不拆行
     if (getVisualLen(trimmed) <= 4.5) {
       return null;
     }
 
-    // C. 數字單位結尾：如 金牌台啤600ml
     var unitMatch = trimmed.match(/^(.{2,}?)(\s*\d+\s*(?:ml|cc|g|kg|oz|L|小時|分鐘|分|瓶|杯|壺|桶|盤|份|支|罐|人).*)$/i);
     if (unitMatch && unitMatch[1].trim().length >= 2) {
       return { line1: unitMatch[1], line2: unitMatch[2], isSub: true };
     }
 
-    // D. 空白分隔（第二段至少 2 字）
     var spaceIdx = trimmed.indexOf(' ');
     if (spaceIdx > 1 && trimmed.slice(spaceIdx + 1).trim().length >= 2) {
       return { line1: trimmed.slice(0, spaceIdx + 1), line2: trimmed.slice(spaceIdx + 1), isSub: false };
     }
 
-    // E. 常見詞尾優先斷行
     for (var i = 0; i < PROD_SUFFIXES.length; i++) {
       var suf = PROD_SUFFIXES[i];
       if (trimmed.length > suf.length + 1 && trimmed.slice(-suf.length) === suf) {
@@ -422,13 +415,11 @@ justify-content:center;align-items:center;">
       }
     }
 
-    // F. 中英文混排（第二行至少 2 字）
     var twoLang = splitTwoLines(txt);
     if (twoLang && twoLang[0].trim().length >= 2 && twoLang[1].trim().length >= 2) {
       return { line1: twoLang[0], line2: twoLang[1], isSub: false };
     }
 
-    // G. 其餘長名稱平均拆分
     if (trimmed.length >= 5) {
       var mid = Math.ceil(trimmed.length / 2);
       return {
@@ -495,7 +486,6 @@ justify-content:center;align-items:center;">
         wrap.appendChild(document.createTextNode(res.line2));
       }
     } else {
-      // 未拆行短名稱（如 J.W. 金）加上 is-single 鎖死單行不換行
       wrap.classList.add('is-single');
       wrap.style.whiteSpace = 'nowrap';
       wrap.textContent = txt.trim();
@@ -652,20 +642,37 @@ justify-content:center;align-items:center;">
   }
 
   document.addEventListener('DOMContentLoaded', function () {
+    /* 🚀 修正：停止自我觸發的 MutationObserver，避免平板排版重算卡頓 */
     var catEl = document.getElementById('posCategories');
     if (catEl) {
+      var catObserver = new MutationObserver(function () {
+        catObserver.disconnect();
+        try {
+          scanCategories();
+        } finally {
+          catObserver.observe(catEl, { childList: true });
+        }
+      });
       scanCategories();
-      new MutationObserver(function () {
-        scanCategories();
-      }).observe(catEl, { childList: true, subtree: true });
+      catObserver.observe(catEl, { childList: true });
     }
 
     var prodEl = document.getElementById('posProducts');
     if (prodEl) {
+      var prodRaf = null;
+      var prodObserver = new MutationObserver(function () {
+        if (prodRaf) cancelAnimationFrame(prodRaf);
+        prodRaf = requestAnimationFrame(function () {
+          prodObserver.disconnect();
+          try {
+            scanProducts();
+          } finally {
+            prodObserver.observe(prodEl, { childList: true });
+          }
+        });
+      });
       scanProducts();
-      new MutationObserver(function () {
-        scanProducts();
-      }).observe(prodEl, { childList: true, subtree: true });
+      prodObserver.observe(prodEl, { childList: true });
     }
 
     var posApp = document.getElementById('posApp');
@@ -683,10 +690,16 @@ justify-content:center;align-items:center;">
 
     var salesEl = document.getElementById('todaySalesDisplay');
     if (salesEl) {
+      var salesObserver = new MutationObserver(function () {
+        salesObserver.disconnect();
+        try {
+          renderSalesDashboard(salesEl);
+        } finally {
+          salesObserver.observe(salesEl, { childList: true, characterData: true, subtree: true });
+        }
+      });
       renderSalesDashboard(salesEl);
-      new MutationObserver(function () {
-        renderSalesDashboard(salesEl);
-      }).observe(salesEl, { childList: true, characterData: true, subtree: true });
+      salesObserver.observe(salesEl, { childList: true, characterData: true, subtree: true });
     }
 
     var goCheckoutBtn = document.getElementById('mobileGoCheckoutBtn');
@@ -750,7 +763,6 @@ justify-content:center;align-items:center;">
           scanProducts();
         }
 
-        // 1. 若 app.js 有提供 window.refreshPosData，優先只重抓資料（不影響開桌與購物車）
         if (typeof window.refreshPosData === 'function') {
           refreshBtn.disabled = true;
           refreshBtn.textContent = '更新中...';
@@ -758,7 +770,6 @@ justify-content:center;align-items:center;">
           return;
         }
 
-        // 2. 若購物車已有商品，重整前先確認避免誤清未結帳內容
         var hasCartItems = document.querySelectorAll('#posCart .cartRow').length > 0;
         if (hasCartItems && !window.confirm('目前購物車內有尚未結帳的品項，重整資料可能會清空明細，確定要重新載入最新資料嗎？')) {
           return;
@@ -770,7 +781,6 @@ justify-content:center;align-items:center;">
         var curStore = (storeInput && storeInput.value.trim()) || savedStoreId;
         var curPass = (passwordInput && passwordInput.value) || savedPassword;
 
-        // 3. 自動以原門市/密碼重新觸發登入載入最新商品資料，不需手動登出重打帳密
         if (loginBtn && curStore && curPass) {
           if (storeInput) storeInput.value = curStore;
           if (passwordInput) passwordInput.value = curPass;
@@ -782,7 +792,6 @@ justify-content:center;align-items:center;">
           return;
         }
 
-        // 4. 若為自動記憶登入模式，直接重新整理頁面
         window.location.reload();
       });
     }
