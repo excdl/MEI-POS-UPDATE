@@ -1,4 +1,4 @@
-const API_URL = "https://script.google.com/macros/s/AKfycbw_jvdBoYldOupiJyi9AgCBEfM5ASTEFp-Kehmkq1tAZtn9fn-OJdcJhtRTWGPB6z51sw/exec";
+const API_URL = "https://script.google.com/macros/s/AKfycbx-2C68hnjc02O7kqOB8bEEkavmWcGM_AmkxCVYnkqIZVkZMNXFyG-bneWw4sfpIRQ6/exec";
 
 function formatNumber(num) {
     if (num === null || num === undefined || num === "") return "0";
@@ -17,6 +17,49 @@ let products = [];
 let categories = [];
 let isReturnMode = false; // 🔄 是否處於退貨模式旗標
 let loginTimeInterval = null;
+
+// ===== 🛡️ 防手抖與防重複送出控制中心 =====
+const _menuCooldownMap = new Map();
+let _lastGlobalMenuClick = 0;
+const _lastActionLockMap = new Map();
+
+let isCheckoutSubmitting = false;
+let isShiftSubmitting = false;
+let isExpenseSubmitting = false;
+let isDailySalesLoading = false;
+let pendingCheckoutRequestId = null;
+
+function generateRequestId() {
+    return (typeof crypto !== "undefined" && crypto.randomUUID)
+        ? crypto.randomUUID()
+        : `REQ-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
+}
+
+function invalidateCheckoutRequestId() {
+    pendingCheckoutRequestId = null;
+}
+
+// 選菜單防手抖：同一商品 320ms 冷卻 + 全域防雙重觸控 120ms
+function guardMenuClick(productKey, callback) {
+    const now = Date.now();
+    if (now - _lastGlobalMenuClick < 120) return false;
+    const lastProdTime = _menuCooldownMap.get(productKey) || 0;
+    if (now - lastProdTime < 320) return false;
+
+    _lastGlobalMenuClick = now;
+    _menuCooldownMap.set(productKey, now);
+    callback();
+    return true;
+}
+
+// 一般功能按鈕短時防連點（如刪除列、確認鍵）
+function guardAction(actionKey, cooldownMs = 250) {
+    const now = Date.now();
+    const last = _lastActionLockMap.get(actionKey) || 0;
+    if (now - last < cooldownMs) return false;
+    _lastActionLockMap.set(actionKey, now);
+    return true;
+}
 
 // ===== 桌號暫存系統 (Open Tabs) =====
 let openTabs = {
@@ -46,40 +89,47 @@ function switchTab(tabName) {
     if (document.getElementById("salesInput")) document.getElementById("salesInput").value = tabData.sales;
     if (document.getElementById("discount")) document.getElementById("discount").value = tabData.discount;
 
+    invalidateCheckoutRequestId();
     renderCart();
     renderTabButtons();
 }
 
 function createNewTab() {
+    if (!guardAction("createNewTab", 400)) return;
     const tabName = prompt("請輸入桌號或標籤名稱 (例如: A1桌, 包廂B):");
     if (!tabName) return;
-    if (openTabs[tabName]) {
+    const cleanName = tabName.trim();
+    if (!cleanName) return;
+    if (openTabs[cleanName]) {
         alert("此桌號已存在！");
-        switchTab(tabName);
+        switchTab(cleanName);
         return;
     }
-    openTabs[tabName] = { cart: [], people: 1, minConsume: 400, sales: "", discount: "" };
-    switchTab(tabName);
+    openTabs[cleanName] = { cart: [], people: 1, minConsume: 400, sales: "", discount: "" };
+    switchTab(cleanName);
 }
 
 // ===== 📱 獨立大按鈕桌號渲染 =====
 function renderTabButtons() {
     const listEl = document.getElementById("tabList");
     if (!listEl) return;
-    listEl.innerHTML = "";
 
+    const frag = document.createDocumentFragment();
     const keys = Object.keys(openTabs || {});
+
     keys.forEach(name => {
         const wrapper = document.createElement("div");
         wrapper.className = `tab-wrapper ${name === activeTabName ? "active" : ""}`;
 
-        const cartItems = (openTabs[name] && openTabs[name].cart) || [];
+        const cartItems = (name === activeTabName ? posCart : (openTabs[name] && openTabs[name].cart)) || [];
         const totalQty = cartItems.reduce((sum, item) => sum + (item.quantity || 0), 0);
 
         const btn = document.createElement("button");
         btn.className = `tab-btn`;
         btn.innerHTML = `${name} ${totalQty !== 0 ? `<span class="tab-badge">${totalQty}</span>` : ""}`;
-        btn.onclick = () => switchTab(name);
+        btn.onclick = () => {
+            if (name !== activeTabName) switchTab(name);
+        };
         wrapper.appendChild(btn);
 
         if (name !== "外帶 / 一般") {
@@ -89,6 +139,7 @@ function renderTabButtons() {
             closeBtn.title = "關閉此桌";
             closeBtn.onclick = (e) => {
                 e.stopPropagation();
+                if (!guardAction(`closeTab_${name}`, 400)) return;
                 if (confirm(`是否關閉/刪除桌號「${name}」？`)) {
                     delete openTabs[name];
                     if (activeTabName === name) switchTab("外帶 / 一般");
@@ -98,8 +149,11 @@ function renderTabButtons() {
             wrapper.appendChild(closeBtn);
         }
 
-        listEl.appendChild(wrapper);
+        frag.appendChild(wrapper);
     });
+
+    listEl.innerHTML = "";
+    listEl.appendChild(frag);
 }
 
 // ====== IP 取得（含 0.8 秒超時保護，不卡登入） ======
@@ -123,38 +177,49 @@ async function getIP() {
 function updateLoginTime() {
     const now = new Date();
     const timeStr = now.toLocaleString("zh-TW", { hour12: false });
-    if (document.getElementById("loginTime")) {
-        document.getElementById("loginTime").innerText = `登入時間：${timeStr}`;
-    }
+    const el = document.getElementById("loginTime");
+    if (el) el.innerText = `登入時間：${timeStr}`;
 }
 
 function applyProductsData(list) {
+    const activeCatBtn = document.querySelector("#posCategories button.cat-btn.active");
+    const prevCat = activeCatBtn ? activeCatBtn.textContent.trim() : null;
+
     products = Array.isArray(list) ? list : [];
     categories = [...new Set(products.map(x => x["類別"]))];
-    renderCategories();
-    if (categories.length > 0) renderProducts(categories[0]);
+
+    const targetCat = (prevCat && categories.includes(prevCat)) ? prevCat : categories[0];
+    renderCategories(targetCat);
+    if (targetCat) renderProducts(targetCat);
 }
 
 function renderSalesList(salesArray) {
     const listEl = document.getElementById("salesList");
     if (!listEl) return;
-    listEl.innerHTML = "";
 
+    const frag = document.createDocumentFragment();
     (Array.isArray(salesArray) ? salesArray : []).forEach(name => {
         const opt = document.createElement("option");
         opt.value = name;
-        listEl.appendChild(opt);
+        frag.appendChild(opt);
     });
 
-    if (document.getElementById("salesInput")) {
-        document.getElementById("salesInput").value = "";
+    listEl.innerHTML = "";
+    listEl.appendChild(frag);
+
+    const salesInput = document.getElementById("salesInput");
+    if (salesInput && !salesInput.value) {
+        salesInput.value = "";
     }
 }
 
 async function login() {
     const loginBtn = document.getElementById("loginBtn");
+    if (loginBtn.disabled) return;
+
     loginBtn.innerText = "登入中...";
     loginBtn.disabled = true;
+    loginBtn.classList.add("is-submitting");
 
     const store = document.getElementById("storeInput").value;
     const pwd = document.getElementById("passwordInput").value;
@@ -176,7 +241,6 @@ async function login() {
                 loginTimeInterval = setInterval(updateLoginTime, 1000);
             }
 
-            // 🚀 優先直接使用 login 打包回傳的資料，零額外等待
             if (Array.isArray(data.products)) {
                 applyProductsData(data.products);
                 try { localStorage.setItem("pos_products_cache", JSON.stringify(data.products)); } catch (e) {}
@@ -197,22 +261,24 @@ async function login() {
             updateTodaySales();
         } else {
             document.getElementById("loginMsg").innerText = data.message;
-            loginBtn.innerText = "登入";
-            loginBtn.disabled = false;
         }
     } catch (err) {
         console.error(err);
         document.getElementById("loginMsg").innerText = "登入失敗，請稍後再試";
+    } finally {
         loginBtn.innerText = "登入";
         loginBtn.disabled = false;
+        loginBtn.classList.remove("is-submitting");
     }
 }
 
 async function logout() {
     const logoutBtn = document.getElementById("logoutBtn");
+    if (logoutBtn.disabled) return;
+
     logoutBtn.disabled = true;
     logoutBtn.innerText = "登出中...";
-    logoutBtn.classList.add("active");
+    logoutBtn.classList.add("active", "is-submitting");
 
     const now = new Date();
     const logoutTime = now.toLocaleString("zh-TW", { hour12: false });
@@ -237,19 +303,21 @@ async function logout() {
         const loginBtn = document.getElementById("loginBtn");
         loginBtn.innerText = "登入";
         loginBtn.disabled = false;
+        loginBtn.classList.remove("is-submitting");
 
         POS_STORE = "";
+        invalidateCheckoutRequestId();
 
         logoutBtn.disabled = false;
         logoutBtn.innerText = "登出";
-        logoutBtn.classList.remove("active");
+        logoutBtn.classList.remove("active", "is-submitting");
     }
 }
 
 document.getElementById("loginBtn").addEventListener("click", login);
 document.getElementById("logoutBtn").addEventListener("click", logout);
 
-// ===== 取得商品（備援） =====
+// ===== 取得商品（備援 & 免登出重整） =====
 async function fetchProducts() {
     try {
         const res = await fetch(API_URL + "?action=products");
@@ -273,31 +341,47 @@ async function fetchSalesList() {
     }
 }
 
+// 🚀 免登出即時更新最新商品與業代資料（保留購物車與桌號）
+window.refreshPosData = async function () {
+    if (!POS_STORE) return;
+    await Promise.all([fetchProducts(), fetchSalesList(), updateTodaySales()]);
+};
+
 // ===== 渲染分類 =====
-function renderCategories() {
+function renderCategories(activeCat = null) {
     const box = document.getElementById("posCategories");
     if (!box) return;
     box.querySelectorAll("button.cat-btn").forEach(b => b.remove());
 
-    (categories || []).forEach(cat => {
+    const frag = document.createDocumentFragment();
+    (categories || []).forEach((cat, idx) => {
         const btn = document.createElement("button");
         btn.classList.add("cat-btn");
+        if ((activeCat && cat === activeCat) || (!activeCat && idx === 0)) {
+            btn.classList.add("active");
+        }
         btn.textContent = cat;
         btn.onclick = () => {
-            document.querySelectorAll("#posCategories button.cat-btn").forEach(b => b.classList.remove("active"));
+            if (!guardAction(`cat_${cat}`, 180)) return;
+            box.querySelectorAll("button.cat-btn").forEach(b => b.classList.remove("active"));
             btn.classList.add("active");
             renderProducts(cat);
         };
-        box.appendChild(btn);
+        frag.appendChild(btn);
     });
 
-    const firstBtn = box.querySelector("button.cat-btn");
-    if (firstBtn) firstBtn.classList.add("active");
+    box.appendChild(frag);
 }
 
-document.getElementById("searchBox").oninput = function () {
-    renderProducts(null, this.value.trim().toLowerCase());
-};
+// 🔍 搜尋框加上 150ms 防抖，打字不卡頓
+let _searchTimer = null;
+document.getElementById("searchBox").addEventListener("input", function () {
+    const kw = this.value.trim().toLowerCase();
+    clearTimeout(_searchTimer);
+    _searchTimer = setTimeout(() => {
+        renderProducts(null, kw);
+    }, 150);
+});
 
 function parseNumber(str) {
     if (!str) return 0;
@@ -309,12 +393,13 @@ let pendingStoreProduct = null;
 function renderProducts(category = null, search = "") {
     const box = document.getElementById("posProducts");
     if (!box) return;
-    box.innerHTML = "";
+
+    const frag = document.createDocumentFragment();
 
     (products || [])
         .filter(p => {
             if (category && p["類別"] !== category) return false;
-            if (search && !p["商品名稱"].toLowerCase().includes(search.toLowerCase())) return false;
+            if (search && !String(p["商品名稱"] || "").toLowerCase().includes(search)) return false;
             return true;
         })
         .forEach(p => {
@@ -326,15 +411,24 @@ function renderProducts(category = null, search = "") {
             `;
 
             card.onclick = () => {
-                if (p["是否存酒"] === "Y") {
-                    openStoreWineModal(p);
-                } else {
-                    addPOSItem(p, false);
-                }
+                if (card.classList.contains("is-cooldown")) return;
+                guardMenuClick(`prod_${p["商品名稱"]}`, () => {
+                    card.classList.add("is-cooldown");
+                    setTimeout(() => card.classList.remove("is-cooldown"), 280);
+
+                    if (p["是否存酒"] === "Y") {
+                        openStoreWineModal(p);
+                    } else {
+                        addPOSItem(p, false);
+                    }
+                });
             };
 
-            box.appendChild(card);
+            frag.appendChild(card);
         });
+
+    box.innerHTML = "";
+    box.appendChild(frag);
 }
 
 function openStoreWineModal(product) {
@@ -344,7 +438,6 @@ function openStoreWineModal(product) {
 
     document.getElementById("storeWineTitle").innerText = `【${product["商品名稱"]}】`;
 
-    // 🚀 自動檢查內層彈窗右上角是否有 X 按鈕，若沒有就自動補上（不會重複產生）
     const box = modal.firstElementChild;
     if (box) {
         if (getComputedStyle(box).position === "static") {
@@ -363,7 +456,6 @@ function openStoreWineModal(product) {
         }
     }
 
-    // 點擊視窗外的深色背景也可關閉
     modal.onclick = (e) => {
         if (e.target === modal) closeStoreWineModal();
     };
@@ -379,9 +471,11 @@ function closeStoreWineModal() {
 
 function confirmStoreWine(isStore) {
     if (!pendingStoreProduct) return;
-    addPOSItem(pendingStoreProduct, isStore);
+    if (!guardAction("confirmStoreWine", 300)) return;
+    const targetProduct = pendingStoreProduct;
     pendingStoreProduct = null;
     document.getElementById("storeWineModal").style.display = "none";
+    addPOSItem(targetProduct, isStore);
 }
 
 function addPOSItem(p, forceStore = false) {
@@ -422,6 +516,10 @@ function addPOSItem(p, forceStore = false) {
         });
     }
 
+    invalidateCheckoutRequestId();
+    if (openTabs[activeTabName]) {
+        openTabs[activeTabName].cart = [...posCart];
+    }
     renderCart();
     renderTabButtons();
 }
@@ -448,6 +546,7 @@ function initPOSButtons() {
                 changeOut.innerText = "0";
             }
 
+            invalidateCheckoutRequestId();
             renderCart();
         });
     });
@@ -458,7 +557,8 @@ document.addEventListener("DOMContentLoaded", initPOSButtons);
 function renderCart() {
     const box = document.getElementById("posCart");
     if (!box) return;
-    box.innerHTML = "";
+
+    const frag = document.createDocumentFragment();
     let totalBeforeTax = 0;
 
     (posCart || []).forEach((item, i) => {
@@ -492,8 +592,11 @@ function renderCart() {
               <button onclick="removeItem(${i})">刪</button>
             </span>
         `;
-        box.appendChild(row);
+        frag.appendChild(row);
     });
+
+    box.innerHTML = "";
+    box.appendChild(frag);
 
     let beforeTax = Math.round(totalBeforeTax);
     let tax = currentTax === "應稅" ? Math.round(beforeTax * 0.05) : 0;
@@ -567,18 +670,20 @@ function updateChange() {
 const checkWineBtn = document.getElementById('checkWineBtn');
 if (checkWineBtn) {
     checkWineBtn.addEventListener('click', () => {
+        if (!guardAction("checkWineBtn", 500)) return;
         window.open('https://excdl.github.io/wine/', '_blank');
     });
 }
 
 document.getElementById("discount").addEventListener("input", () => {
+    invalidateCheckoutRequestId();
     saveCurrentTabState();
     renderCart();
 });
 document.getElementById("cashInput").addEventListener("input", updateChange);
 
 async function updateTodaySales() {
-    if (!POS_STORE) return; // 🚀 未登入時不發送空請求
+    if (!POS_STORE || document.hidden) return;
 
     const now = new Date();
     const formatDate = now.getFullYear() + "/" +
@@ -606,43 +711,91 @@ Line Pay：${data.linePay.toFixed(0)} 元`;
 
 setInterval(updateTodaySales, 30000);
 
-document.getElementById("shiftEndBtn").onclick = async function() {
+// 🛡️ 交班結算按鈕（加入防手抖連點鎖定 + requestId）
+document.getElementById("shiftEndBtn").onclick = async function () {
+    const btn = this;
+    if (isShiftSubmitting || btn.disabled) return;
     if (posCart.length > 0 && !confirm("購物車尚有未結帳商品，是否仍交班？")) return;
 
-    const now = new Date();
-    const formatDate = now.getFullYear() + "/" + String(now.getMonth() + 1).padStart(2, "0") + "/" + String(now.getDate()).padStart(2, "0");
-    const formatTime = String(now.getHours()).padStart(2, "0") + ":" + String(now.getMinutes()).padStart(2, "0") + ":" + String(now.getSeconds()).padStart(2, "0");
+    isShiftSubmitting = true;
+    const originalText = btn.innerText;
+    btn.disabled = true;
+    btn.classList.add("is-submitting");
+    btn.innerText = "交班結算中...";
 
-    const payload = {
-        storeCode: POS_STORE,
-        storeName: document.getElementById("storeInfo").innerText.split("（")[0],
-        shiftDate: formatDate,
-        shiftEndTime: formatTime
-    };
+    try {
+        const now = new Date();
+        const formatDate = now.getFullYear() + "/" + String(now.getMonth() + 1).padStart(2, "0") + "/" + String(now.getDate()).padStart(2, "0");
+        const formatTime = String(now.getHours()).padStart(2, "0") + ":" + String(now.getMinutes()).padStart(2, "0") + ":" + String(now.getSeconds()).padStart(2, "0");
 
-    const res = await fetch(`${API_URL}?action=shiftEnd`, {
-        method: "POST",
-        body: JSON.stringify(payload)
-    });
+        const payload = {
+            requestId: generateRequestId(),
+            storeCode: POS_STORE,
+            storeName: document.getElementById("storeInfo").innerText.split("（")[0],
+            shiftDate: formatDate,
+            shiftEndTime: formatTime
+        };
 
-    const data = await res.json();
+        const res = await fetch(`${API_URL}?action=shiftEnd`, {
+            method: "POST",
+            body: JSON.stringify(payload)
+        });
+        const data = await res.json();
 
-    alert(`交班成功！
+        if (data && data.status === "success") {
+            alert(`交班成功！
 本班總營業額：${data.total} 元
 現金：${data.cash} 元
 刷卡：${data.credit} 元
 Line Pay：${data.linePay} 元`);
 
-    posCart = [];
-    openTabs = { "外帶 / 一般": { cart: [], people: 1, minConsume: 400, sales: "", discount: "" } };
-    switchTab("外帶 / 一般");
-    updateTodaySales();
+            posCart = [];
+            openTabs = { "外帶 / 一般": { cart: [], people: 1, minConsume: 400, sales: "", discount: "" } };
+            invalidateCheckoutRequestId();
+            switchTab("外帶 / 一般");
+            updateTodaySales();
+        } else {
+            alert((data && data.message) || "交班失敗，請重試");
+        }
+    } catch (err) {
+        console.error("交班發生錯誤：", err);
+        alert("⚠️ 網路異常，交班失敗，請確認紀錄後再重試");
+    } finally {
+        isShiftSubmitting = false;
+        btn.disabled = false;
+        btn.classList.remove("is-submitting");
+        btn.innerText = originalText;
+    }
 };
 
-document.getElementById("dailySalesBtn").onclick = updateTodaySales;
+// 🛡️ 當日營業額刷新按鈕防連點
+document.getElementById("dailySalesBtn").onclick = async function () {
+    const btn = this;
+    if (isDailySalesLoading || btn.disabled) return;
+    isDailySalesLoading = true;
+    const originalText = btn.innerText;
+    btn.disabled = true;
+    btn.classList.add("is-submitting");
+    btn.innerText = "更新中...";
+    try {
+        await updateTodaySales();
+    } finally {
+        isDailySalesLoading = false;
+        btn.disabled = false;
+        btn.classList.remove("is-submitting");
+        btn.innerText = originalText;
+    }
+};
 
+// 🛡️ 刪除按鈕防連點（避免連點兩下把遞補上來的下一列品項誤刪）
 function removeItem(i) {
+    if (!guardAction("removeCartItem", 280)) return;
+    if (i < 0 || i >= posCart.length) return;
     posCart.splice(i, 1);
+    invalidateCheckoutRequestId();
+    if (openTabs[activeTabName]) {
+        openTabs[activeTabName].cart = [...posCart];
+    }
     renderCart();
     renderTabButtons();
 }
@@ -714,6 +867,7 @@ function openEditModal(index, field) {
 }
 
 function toggleReturnMode() {
+    if (!guardAction("toggleReturnMode", 200)) return;
     isReturnMode = !isReturnMode;
     updateReturnBtnUI();
 }
@@ -731,7 +885,7 @@ function updateReturnBtnUI() {
 }
 
 function openPromoModal(item) {
-    if (item.isCorkage) return;
+    if (!item || item.isCorkage) return;
 
     modalType = 'promo';
     editIndex = null;
@@ -758,10 +912,12 @@ function openPromoModal(item) {
         { name: '第二件減10', type: '第二件減10' }, { name: '第二件6折', type: '第二件6折' }
     ];
 
+    const frag = document.createDocumentFragment();
     promoList.forEach(p => {
         const btn = document.createElement("button");
         btn.innerText = p.name;
         btn.onclick = () => {
+            if (!guardAction("selectPromo", 250)) return;
             let idx = posCart.findIndex(x => x.name === item.name);
             if (idx === -1) addPOSItem(item);
 
@@ -770,12 +926,14 @@ function openPromoModal(item) {
                 posCart[idx].discount = p.type ? { type: p.type } : { rate: p.rate, type: "折扣" };
             }
 
+            invalidateCheckoutRequestId();
             closeModal();
             renderCart();
             renderTabButtons();
         };
-        promoDiv.appendChild(btn);
+        frag.appendChild(btn);
     });
+    promoDiv.appendChild(frag);
 
     document.getElementById("modalProductName").innerText = item.name;
     modal.style.display = "flex";
@@ -792,6 +950,7 @@ function backspace() {
 }
 
 function confirmEdit() {
+    if (!guardAction("confirmEdit", 250)) return;
     const val = document.getElementById("modalInput").value;
     let numVal = Number(val) || 0;
 
@@ -799,14 +958,17 @@ function confirmEdit() {
         numVal = -numVal;
     }
 
-    if (editIndex !== null && editingField === 'quantity' && posCart[editIndex].unit === '斤') {
-        const [j = 0, l = 0, q = 0] = val.split('.').map(Number);
-        let calcQty = j + l / 16 + q / 160;
-        posCart[editIndex].quantity = isReturnMode ? -calcQty : calcQty;
-    } else if (editIndex !== null) {
-        posCart[editIndex][editingField] = numVal;
+    if (editIndex !== null && posCart[editIndex]) {
+        if (editingField === 'quantity' && posCart[editIndex].unit === '斤') {
+            const [j = 0, l = 0, q = 0] = val.split('.').map(Number);
+            let calcQty = j + l / 16 + q / 160;
+            posCart[editIndex].quantity = isReturnMode ? -calcQty : calcQty;
+        } else {
+            posCart[editIndex][editingField] = numVal;
+        }
     }
 
+    invalidateCheckoutRequestId();
     closeModal();
     renderCart();
     renderTabButtons();
@@ -854,10 +1016,12 @@ function kpBack() {
 }
 
 function kpConfirm() {
+    if (!guardAction("kpConfirm", 250)) return;
     const v = document.getElementById("posKeypadInput").value;
 
     if (kpTarget === "discount") {
         document.getElementById("discount").value = v;
+        invalidateCheckoutRequestId();
         saveCurrentTabState();
         renderCart();
     }
@@ -882,10 +1046,12 @@ function getMinConsumeTotal() {
 }
 
 document.getElementById("minConsumeInput").addEventListener("input", () => {
+    invalidateCheckoutRequestId();
     saveCurrentTabState();
     renderCart();
 });
 document.getElementById("peopleCount").addEventListener("input", () => {
+    invalidateCheckoutRequestId();
     saveCurrentTabState();
     renderCart();
 });
@@ -895,6 +1061,7 @@ function setTax(t) {
     currentTax = t;
     document.getElementById("taxIncluded").classList.toggle('active', t === "應稅");
     document.getElementById("taxExempt").classList.toggle('active', t === "免稅");
+    invalidateCheckoutRequestId();
     renderCart();
 }
 
@@ -928,10 +1095,13 @@ function calcDiscountedSubtotal(item) {
     return Math.round(sub);
 }
 
-async function sendCheckoutToSheet() {
+async function sendCheckoutToSheet(requestId) {
     const now = new Date();
+    const productMap = new Map((products || []).map(p => [p["商品名稱"], p]));
 
     const payload = {
+        action: "checkout",
+        requestId: requestId, // ⭐ 傳給後端冪等防重
         orderDate: now.toLocaleDateString("zh-TW"),
         orderTime: now.toLocaleTimeString("zh-TW", { hour12: false }),
         checkoutDateTime: now.toLocaleString("zh-TW", { hour12: false }),
@@ -957,8 +1127,9 @@ async function sendCheckoutToSheet() {
                 promoText = it.discount.type === "折扣" ? formatDiscountRate(it.discount.rate) : it.discount.type;
             }
 
+            const matched = productMap.get(it.name);
             return {
-                category: (products || []).find(p => p["商品名稱"] === it.name)?.["類別"] || "",
+                category: matched ? matched["類別"] : "",
                 name: it.name,
                 quantity: it.quantity,
                 price: it.price,
@@ -977,7 +1148,7 @@ async function sendCheckoutToSheet() {
     const storedItems = (posCart || [])
         .filter(it => it.isStored)
         .map(it => {
-            const product = (products || []).find(p => p["商品名稱"] === it.name);
+            const product = productMap.get(it.name);
             const nowDate = new Date();
             return {
                 customerName: document.getElementById("customerName")?.value || "",
@@ -1005,39 +1176,44 @@ async function sendCheckoutToSheet() {
     if (!result || result.status !== "success") {
         throw new Error((result && result.message) || "結帳寫入失敗");
     }
+    return result;
 }
 
-document.getElementById("posCheckout").onclick = async function () {
+document.getElementById("posCheckout").onclick = function () {
     const checkoutBtn = document.getElementById("posCheckout");
-    if (checkoutBtn.disabled) return;
-
-    const originalText = checkoutBtn.innerText;
-    checkoutBtn.disabled = true;
-    checkoutBtn.innerText = "結帳/退款處理中...";
+    if (isCheckoutSubmitting || checkoutBtn.disabled) return;
+    if (!guardAction("checkoutClick", 500)) return;
 
     const paymentMethod = document.getElementById("posPayment").value;
     if (!paymentMethod) {
         alert("請先選擇付款方式！");
-        checkoutBtn.innerText = originalText;
-        checkoutBtn.disabled = false;
         return;
     }
 
     if (posCart.length === 0) {
         alert("❌ 購物車不可為空，請至少加入一筆商品！");
-        checkoutBtn.innerText = originalText;
-        checkoutBtn.disabled = false;
         return;
     }
 
-    startCheckoutFlow(checkoutBtn, originalText);
+    isCheckoutSubmitting = true;
+    const originalText = checkoutBtn.innerText;
+    checkoutBtn.disabled = true;
+    checkoutBtn.classList.add("is-submitting");
+    checkoutBtn.innerText = "結帳/退款處理中...";
+
+    if (!pendingCheckoutRequestId) {
+        pendingCheckoutRequestId = generateRequestId();
+    }
+
+    startCheckoutFlow(checkoutBtn, originalText, pendingCheckoutRequestId);
 };
 
-async function startCheckoutFlow(checkoutBtn, originalText) {
+async function startCheckoutFlow(checkoutBtn, originalText, requestId) {
     try {
-        await sendCheckoutToSheet();
+        const result = await sendCheckoutToSheet(requestId);
+        pendingCheckoutRequestId = null;
 
-        alert("結帳 / 退貨退款完成！");
+        alert(result.duplicate ? "訂單已成功送出（未重複寫入）！" : "結帳 / 退貨退款完成！");
 
         posCart = [];
         openTabs[activeTabName] = { cart: [], people: 1, minConsume: 400, sales: "", discount: "" };
@@ -1052,18 +1228,19 @@ async function startCheckoutFlow(checkoutBtn, originalText) {
 
         renderCart();
         renderTabButtons();
-        updateTodaySales(); // 背景非同步更新今日營業額
+        updateTodaySales();
 
         document.querySelector('#paymentButtons .payBtn[data-pay="現金"]')?.click();
-
-        checkoutBtn.innerText = originalText;
-        checkoutBtn.disabled = false;
-
     } catch (error) {
         console.error("交易處理過程中發生錯誤：", error);
         alert("處理失敗，請重試。");
-        checkoutBtn.innerText = originalText;
-        checkoutBtn.disabled = false;
+    } finally {
+        setTimeout(() => {
+            isCheckoutSubmitting = false;
+            checkoutBtn.innerText = originalText;
+            checkoutBtn.disabled = false;
+            checkoutBtn.classList.remove("is-submitting");
+        }, 400);
     }
 }
 
@@ -1122,6 +1299,7 @@ function applyExpenseNotePreset() {
 }
 
 function openExpenseModal() {
+    if (!guardAction("openExpenseModal", 300)) return;
     const expenseModal = document.getElementById("expenseModal");
     if (expenseModal) {
         expenseModal.style.display = "flex";
@@ -1143,19 +1321,24 @@ function closeExpenseModal() {
 }
 
 async function submitExpense() {
+    const submitBtn = document.querySelector("#expenseModal button[onclick*='submitExpense']");
+    if (isExpenseSubmitting || (submitBtn && submitBtn.disabled)) return;
+
     const category = document.getElementById("expenseCategory")?.value || "進貨成本";
     const amount = document.getElementById("expenseAmount")?.value.trim() || "";
     const note = document.getElementById("expenseNote")?.value.trim() || "";
-    const submitBtn = document.querySelector("#expenseModal button[onclick*='submitExpense']");
 
     if (!amount || Number(amount) <= 0) {
         alert("⚠️ 請輸入有效的支出金額！");
         return;
     }
 
+    isExpenseSubmitting = true;
+    const originalText = submitBtn ? submitBtn.innerText : "";
     if (submitBtn) {
-        if (submitBtn.disabled) return;
         submitBtn.disabled = true;
+        submitBtn.classList.add("is-submitting");
+        submitBtn.innerText = "記帳送出中...";
     }
 
     try {
@@ -1165,6 +1348,7 @@ async function submitExpense() {
         const res = await fetch(`${API_URL}?action=addExpense`, {
             method: "POST",
             body: JSON.stringify({
+                requestId: generateRequestId(),
                 category: category,
                 amount: Number(amount),
                 note: note,
@@ -1189,10 +1373,14 @@ async function submitExpense() {
         console.error("送出支出失敗：", e);
         alert("⚠️ 網路異常，記帳失敗");
     } finally {
-        if (submitBtn) submitBtn.disabled = false;
+        isExpenseSubmitting = false;
+        if (submitBtn) {
+            submitBtn.disabled = false;
+            submitBtn.classList.remove("is-submitting");
+            submitBtn.innerText = originalText;
+        }
     }
 }
-
 
 async function loadExpenses() {
     const list = document.getElementById("expenseList");
@@ -1237,6 +1425,7 @@ async function loadExpenses() {
 const checkSongBtn = document.getElementById('checkSongBtn');
 if (checkSongBtn) {
     checkSongBtn.addEventListener('click', () => {
+        if (!guardAction("checkSongBtn", 500)) return;
         window.open('https://excdl.github.io/songs/', '_blank');
     });
 }
