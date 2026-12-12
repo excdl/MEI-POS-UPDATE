@@ -8,7 +8,7 @@ function formatNumber(num) {
 }
 
 let POS_STORE = "";
-let posCart = [], currentTax = "應稅";
+let posCart = [], currentTax = "免稅";
 let editIndex = null;
 let editingField = null;
 let modalType = null;
@@ -598,9 +598,11 @@ function renderCart() {
     box.innerHTML = "";
     box.appendChild(frag);
 
+    // 停止使用稅免功能，一律免稅
+    currentTax = "免稅";
     let beforeTax = Math.round(totalBeforeTax);
-    let tax = currentTax === "應稅" ? Math.round(beforeTax * 0.05) : 0;
-    let afterTax = beforeTax + tax;
+    let tax = 0;
+    let afterTax = beforeTax;
 
     let discountValue = Number(document.getElementById("discount")?.value) || 0;
     let actualAmount = afterTax - discountValue;
@@ -627,9 +629,12 @@ function renderCart() {
 
     let receivable = receivableNormal + corkageTotal;
 
-    document.getElementById("beforeTax").innerText = formatNumber(beforeTax);
-    document.getElementById("taxAmount").innerText = formatNumber(tax);
-    document.getElementById("afterTax").innerText = formatNumber(afterTax);
+    const beforeTaxEl = document.getElementById("beforeTax");
+    const taxAmountEl = document.getElementById("taxAmount");
+    const afterTaxEl = document.getElementById("afterTax");
+    if (beforeTaxEl) beforeTaxEl.innerText = formatNumber(beforeTax);
+    if (taxAmountEl) taxAmountEl.innerText = formatNumber(tax);
+    if (afterTaxEl) afterTaxEl.innerText = formatNumber(afterTax);
 
     const posTotalEl = document.getElementById("posTotal");
     posTotalEl.dataset.value = receivable;
@@ -1057,10 +1062,20 @@ document.getElementById("peopleCount").addEventListener("input", () => {
 });
 document.getElementById("salesInput")?.addEventListener("input", saveCurrentTabState);
 
-function setTax(t) {
-    currentTax = t;
-    document.getElementById("taxIncluded").classList.toggle('active', t === "應稅");
-    document.getElementById("taxExempt").classList.toggle('active', t === "免稅");
+// 停止使用稅免功能，一律鎖定為「免稅」
+function setTax() {
+    currentTax = "免稅";
+    const taxIncludedBtn = document.getElementById("taxIncluded");
+    const taxExemptBtn = document.getElementById("taxExempt");
+    if (taxIncludedBtn) {
+        taxIncludedBtn.classList.remove("active");
+        taxIncludedBtn.disabled = true;
+        taxIncludedBtn.style.display = "none";
+    }
+    if (taxExemptBtn) {
+        taxExemptBtn.classList.add("active");
+        taxExemptBtn.disabled = true;
+    }
     invalidateCheckoutRequestId();
     renderCart();
 }
@@ -1112,9 +1127,9 @@ async function sendCheckoutToSheet(requestId) {
         salesName: document.getElementById("salesInput")?.value || "",
         peopleCount: Number(document.getElementById("peopleCount")?.value) || 0,
 
-        taxStatus: currentTax,
+        taxStatus: "免稅",
         totalAmount: parseNumber(document.getElementById("posTotal").innerText),
-        taxAmount: parseNumber(document.getElementById("taxAmount").innerText),
+        taxAmount: 0,
         paymentMethod: document.getElementById("posPayment").value,
         discount: Number(document.getElementById("discount").value) || 0,
         cashReceive: Number(document.getElementById("cashInput").value) || 0,
@@ -1429,6 +1444,5 @@ if (checkSongBtn) {
         window.open('https://excdl.github.io/songs/', '_blank');
     });
 }
-
 
 
