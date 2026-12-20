@@ -1331,7 +1331,8 @@ function openExpenseModal() {
         console.warn("找不到 #expenseModal 元素");
         return;
     }
-    document.getElementById("expenseCategory").value = "進貨成本";
+    // 原本是 "進貨成本"
+    document.getElementById("expenseCategory").value = "食材費";
     document.getElementById("expenseAmount").value = "";
     updateExpenseNoteOptions();
     loadExpenses();
@@ -1348,7 +1349,7 @@ async function submitExpense() {
     const submitBtn = document.querySelector("#expenseModal button[onclick*='submitExpense']");
     if (isExpenseSubmitting || (submitBtn && submitBtn.disabled)) return;
 
-    const category = document.getElementById("expenseCategory")?.value || "進貨成本";
+   const category = document.getElementById("expenseCategory")?.value || "食材費";
     const amount = document.getElementById("expenseAmount")?.value.trim() || "";
     const note = document.getElementById("expenseNote")?.value.trim() || "";
 
