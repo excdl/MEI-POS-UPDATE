@@ -1271,10 +1271,10 @@ async function startCheckoutFlow(checkoutBtn, originalText, requestId) {
 // ===== 💸 支出管理相關功能 =====
 // =========================
 const EXPENSE_NOTE_MAP = {
-    "進貨成本": ["菜錢", "檸檬", "廚房雜貨"],
-    "設備維修": ["製冰機", "換濾心"],
+    "食材費": ["菜錢", "檸檬", "雞蛋"],
+    "設備維修": ["製冰機", "換濾心", "消防"],
     "代班薪資": ["廚房薪水"],
-    "雜支零用": ["垃圾費", "其他"]
+    "雜支零用": ["廚房雜貨","垃圾費", "其他", "鉆板"]
 };
 
 function updateExpenseNoteOptions() {
