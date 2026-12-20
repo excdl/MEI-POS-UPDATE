@@ -1,10 +1,21 @@
-const API_URL = "https://script.google.com/macros/s/AKfycbx-2C68hnjc02O7kqOB8bEEkavmWcGM_AmkxCVYnkqIZVkZMNXFyG-bneWw4sfpIRQ6/exec";
+const API_URL = "https://script.google.com/macros/s/AKfycbxMtfdYIbWsJjImifOuDDtSPQXNVztvI1p_63Z2nJtlv01K9YVBJegA7CR_-p8Fz9B2nw/exec";
 
 function formatNumber(num) {
     if (num === null || num === undefined || num === "") return "0";
     let n = Number(num);
     if (isNaN(n)) return "0";
     return n.toLocaleString('zh-TW');
+}
+
+// 🌙 跨日營業日計算（以每日 06:00 為換日點，00:00 ~ 05:59 歸屬為前一個營業日）
+function getBusinessDateStr() {
+    const d = new Date();
+    if (d.getHours() < 6) {
+        d.setDate(d.getDate() - 1);
+    }
+    return d.getFullYear() + "/" +
+        String(d.getMonth() + 1).padStart(2, "0") + "/" +
+        String(d.getDate()).padStart(2, "0");
 }
 
 let POS_STORE = "";
@@ -690,18 +701,15 @@ document.getElementById("cashInput").addEventListener("input", updateChange);
 async function updateTodaySales() {
     if (!POS_STORE || document.hidden) return;
 
-    const now = new Date();
-    const formatDate = now.getFullYear() + "/" +
-                       String(now.getMonth() + 1).padStart(2, "0") + "/" +
-                       String(now.getDate()).padStart(2, "0");
+    const formatDate = getBusinessDateStr();
 
     try {
-        const res = await fetch(`${API_URL}?action=todaySales&storeCode=${encodeURIComponent(POS_STORE)}&date=${encodeURIComponent(formatDate)}`);
+        const res = await fetch(`${API_URL}?action=todaySales&storeCode=${encodeURIComponent(POS_STORE)}&date=${encodeURIComponent(formatDate)}&isBusinessDate=1`);
         const data = await res.json();
 
         if (data.status === "success") {
             document.getElementById("todaySalesDisplay").innerHTML =
-            `<b>今日營業概況</b>
+            `<b>今日營業概況（${data.date || formatDate}）</b>
 —————————————
 總額：${data.total.toFixed(0)} 元
 支出：${(data.totalExpense || 0).toFixed(0)} 元
@@ -716,7 +724,7 @@ Line Pay：${data.linePay.toFixed(0)} 元`;
 
 setInterval(updateTodaySales, 30000);
 
-// 🛡️ 交班結算按鈕（加入防手抖連點鎖定 + requestId）
+// 🛡️ 交班結算按鈕（加入防手抖連點鎖定 + requestId + 跨日營業日）
 document.getElementById("shiftEndBtn").onclick = async function () {
     const btn = this;
     if (isShiftSubmitting || btn.disabled) return;
@@ -730,7 +738,7 @@ document.getElementById("shiftEndBtn").onclick = async function () {
 
     try {
         const now = new Date();
-        const formatDate = now.getFullYear() + "/" + String(now.getMonth() + 1).padStart(2, "0") + "/" + String(now.getDate()).padStart(2, "0");
+        const formatDate = getBusinessDateStr();
         const formatTime = String(now.getHours()).padStart(2, "0") + ":" + String(now.getMinutes()).padStart(2, "0") + ":" + String(now.getSeconds()).padStart(2, "0");
 
         const payload = {
@@ -748,7 +756,7 @@ document.getElementById("shiftEndBtn").onclick = async function () {
         const data = await res.json();
 
         if (data && data.status === "success") {
-            alert(`交班成功！
+            alert(`交班成功！（${data.businessDate || formatDate} ${data.shiftType || ""}）
 本班總營業額：${data.total} 元
 現金：${data.cash} 元
 刷卡：${data.credit} 元
@@ -1265,6 +1273,7 @@ async function startCheckoutFlow(checkoutBtn, originalText, requestId) {
 const EXPENSE_NOTE_MAP = {
     "進貨成本": ["菜錢", "檸檬", "廚房雜貨"],
     "設備維修": ["製冰機", "換濾心"],
+    "代班薪資": ["廚房薪水"],
     "雜支零用": ["垃圾費", "其他"]
 };
 
